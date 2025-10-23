@@ -1,0 +1,188 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  phone        String    @unique
+  username     String?   @unique
+  displayName  String?
+  bio          String?
+  avatarUrl    String?
+  passwordHash String?
+  isActive     Boolean   @default(true)
+  role         UserRole  @default(USER)
+  createdAt    DateTime  @default(now())
+  lastSeen     DateTime?
+
+  memberships      ChatMember[]
+  sentMessages     Message[]    @relation("sentMessages")
+  receivedMessages Message[]    @relation("receivedMessages")
+
+  reactions    Reaction[]
+  statuses     MessageStatus[]
+  blockedUsers BlockList[]     @relation("blocked_by")
+  blockedBy    BlockList[]     @relation("blocked_user")
+  Chat         Chat[]
+  Message      Message[]
+
+  ownedContacts Contact[] @relation("ownerContacts")
+  contactsOf    Contact[] @relation("userContacts")
+
+  @@index([username])
+  @@index([phone])
+}
+
+model Contact {
+  id          String   @id @default(uuid())
+  owner       User     @relation("ownerContacts", fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId     String
+  contact     User     @relation("userContacts", fields: [contactId], references: [id], onDelete: Cascade)
+  contactId   String
+  createdAt   DateTime @default(now())
+  @@unique([ownerId, contactId])
+  @@index([ownerId])
+  @@index([contactId])
+}
+
+model BlockList {
+  id        String   @id @default(uuid())
+  blocker   User     @relation("blocked_by", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockerId String
+  blocked   User     @relation("blocked_user", fields: [blockedId], references: [id], onDelete: Cascade)
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+}
+
+model Chat {
+  id          String       @id @default(uuid())
+  type        ChatType     @default(PRIVATE)
+  title       String?
+  description String?
+  photoUrl    String?
+  createdBy   User?        @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  createdById String?
+  createdAt   DateTime     @default(now())
+  isPublic    Boolean      @default(false)
+  members     ChatMember[]
+  messages    Message[]
+  update_at   DateTime     @default(now())
+
+  @@index([type])
+}
+
+model ChatMember {
+  id       String     @id @default(uuid())
+  chat     Chat       @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  chatId   String
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+  role     MemberRole @default(MEMBER)
+  joinedAt DateTime   @default(now())
+
+  @@unique([chatId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id     String @id @default(uuid())
+  chat   Chat   @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  chatId String
+
+  // Kim yubordi
+  sender   User   @relation("sentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  senderId String
+
+  // Kim oldi (faqat direct chatlar uchun to‘g‘ri keladi)
+  receiver   User?   @relation("receivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+  receiverId String?
+
+  contentText String?
+  createdAt   DateTime  @default(now())
+  editedAt    DateTime?
+  isDeleted   Boolean   @default(false)
+
+  // Self-relation: Reply
+  replyToMessageId String?
+  replyToMessage   Message?  @relation("Replies", fields: [replyToMessageId], references: [id], onDelete: Cascade)
+  replies          Message[] @relation("Replies")
+
+  // Self-relation: Forward
+  forwardedFromId String?
+  forwardedFrom   Message?  @relation("Forwards", fields: [forwardedFromId], references: [id], onDelete: Cascade)
+  forwards        Message[] @relation("Forwards")
+
+  sequence    Int
+  attachments Attachment[]
+  statuses    MessageStatus[]
+  reactions   Reaction[]
+  User        User?           @relation(fields: [userId], references: [id])
+  userId      String?
+
+  @@index([chatId, sequence])
+  @@index([chatId, createdAt])
+}
+
+model MessageStatus {
+  id        String   @id @default(uuid())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  status    Status   @default(SENT)
+  statusAt  DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model Attachment {
+  id        String  @id @default(uuid())
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId String
+  fileUrl   String
+  fileType  String
+}
+
+model Reaction {
+  id        String   @id @default(uuid())
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  messageId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  emoji     String
+  reactedAt DateTime @default(now())
+
+  @@unique([messageId, userId, emoji])
+}
+
+enum ChatType {
+  PRIVATE
+  GROUP
+  CHANNEL
+}
+
+enum MemberRole {
+  MEMBER
+  ADMIN
+  OWNER
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPERADMIN
+}
+
+enum Status {
+  SENT
+  DELIVERED
+  READ
+}
